@@ -1,4 +1,4 @@
-package com.ecom.actionchariteservice;
+package com.ecom.actionchariteservice.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

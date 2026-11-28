@@ -11,7 +11,3 @@ spring:
           auth: false
           starttls:
             enable: false
-
-eureka:
-  client:
-    enabled: true

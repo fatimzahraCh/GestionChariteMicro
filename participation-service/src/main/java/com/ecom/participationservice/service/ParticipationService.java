@@ -1,6 +1,7 @@
 package com.ecom.participationservice.service;
 
 import com.ecom.participationservice.dto.CreateParticipationDto;
+import com.ecom.participationservice.dto.ParticipationDto;
 import com.ecom.participationservice.entity.Participation;
 import com.ecom.participationservice.entity.StatutParticipation;
 import com.ecom.participationservice.exception.RessourceIntrouvableException;
@@ -10,11 +11,13 @@ import com.ecom.participationservice.feignClient.UserDto;
 import com.ecom.participationservice.repository.ParticipationRepository;
 import feign.FeignException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
 import java.util.List;
 
 @Service
+@Transactional
 public class ParticipationService {
 
     private final ParticipationRepository participationRepository;
@@ -25,40 +28,19 @@ public class ParticipationService {
         this.resilientRequests = resilientRequests;
     }
 
-    public Participation createParticipation(CreateParticipationDto dto, String idempotencyKey) {
+    public ParticipationDto createParticipation(CreateParticipationDto dto, String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("La clé d'idempotence est obligatoire");
         }
 
-        // Vérifier l'idempotence avant tout appel distant
         Participation existing = participationRepository.findParticipationByIdempotencyKey(idempotencyKey).orElse(null);
         if (existing != null) {
-            return existing;
+            return toDto(existing);
         }
 
-        // Valider l'utilisateur via Feign (strict — 503 si indisponible)
-        UserDto user;
-        try {
-            user = resilientRequests.getUserByIdCreation(dto.getUserId());
-        } catch (FeignException.NotFound e) {
-            throw new RessourceIntrouvableException("Utilisateur non trouvé avec l'id : " + dto.getUserId());
-        }
-        if (user.getEtat() != null && user.getEtat() == 0) {
-            throw new IllegalArgumentException("Utilisateur suspendu");
-        }
+        validateActiveUser(dto.getUserId());
+        validateOpenAction(dto.getActionId());
 
-        // Valider l'action via Feign (strict — 503 si indisponible)
-        ActionDto action;
-        try {
-            action = resilientRequests.getActionByIdCreation(dto.getActionId());
-        } catch (FeignException.NotFound e) {
-            throw new RessourceIntrouvableException("Action non trouvée avec l'id : " + dto.getActionId());
-        }
-        if (action.getStatut() != null && !"OUVERTE".equals(action.getStatut())) {
-            throw new IllegalArgumentException("Action clôturée");
-        }
-
-        // Sauvegarder la participation
         Participation participation = new Participation();
         participation.setUserId(dto.getUserId());
         participation.setActionId(dto.getActionId());
@@ -66,15 +48,81 @@ public class ParticipationService {
         participation.setStatut(StatutParticipation.EN_ATTENTE);
         participation.setIdempotencyKey(idempotencyKey);
 
-        return participationRepository.save(participation);
+        Participation saved = participationRepository.save(participation);
+        return toDto(saved);
     }
 
-    public Participation getParticipationById(Long id) {
+    @Transactional(readOnly = true)
+    public ParticipationDto getParticipationById(Long id) {
+        return toDto(findParticipationOrThrow(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ParticipationDto> getAllParticipations() {
+        return participationRepository.findAll()
+                .stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    public ParticipationDto updateParticipation(Long id, CreateParticipationDto dto) {
+        Participation existante = findParticipationOrThrow(id);
+
+        if (dto.getUserId() != null) {
+            validateActiveUser(dto.getUserId());
+            existante.setUserId(dto.getUserId());
+        }
+
+        if (dto.getActionId() != null) {
+            validateOpenAction(dto.getActionId());
+            existante.setActionId(dto.getActionId());
+        }
+
+        Participation updated = participationRepository.save(existante);
+        return toDto(updated);
+    }
+
+    public void deleteParticipation(Long id) {
+        Participation existante = findParticipationOrThrow(id);
+        participationRepository.delete(existante);
+    }
+
+    private Participation findParticipationOrThrow(Long id) {
         return participationRepository.findById(id)
                 .orElseThrow(() -> new RessourceIntrouvableException("Participation non trouvée avec l'id : " + id));
     }
 
-    public List<Participation> getAllParticipations() {
-        return participationRepository.findAll();
+    private void validateActiveUser(Long userId) {
+        UserDto user;
+        try {
+            user = resilientRequests.getUserByIdCreation(userId);
+        } catch (FeignException.NotFound e) {
+            throw new RessourceIntrouvableException("Utilisateur non trouvé avec l'id : " + userId);
+        }
+        if (!Integer.valueOf(1).equals(user.getEtat())) {
+            throw new IllegalArgumentException("Utilisateur suspendu");
+        }
+    }
+
+    private void validateOpenAction(Long actionId) {
+        ActionDto action;
+        try {
+            action = resilientRequests.getActionByIdCreation(actionId);
+        } catch (FeignException.NotFound e) {
+            throw new RessourceIntrouvableException("Action non trouvée avec l'id : " + actionId);
+        }
+        if (!"OUVERTE".equals(action.getStatut())) {
+            throw new IllegalArgumentException("Action clôturée");
+        }
+    }
+
+    private ParticipationDto toDto(Participation entity) {
+        return new ParticipationDto(
+                entity.getId(),
+                entity.getUserId(),
+                entity.getActionId(),
+                entity.getDateParticipation(),
+                entity.getStatut()
+        );
     }
 }

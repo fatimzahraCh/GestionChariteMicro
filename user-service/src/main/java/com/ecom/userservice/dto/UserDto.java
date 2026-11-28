@@ -1,4 +1,4 @@
-package com.ecom.userservice;
+package com.ecom.userservice.dto;
 
 public class UserDto {
     private Long id;

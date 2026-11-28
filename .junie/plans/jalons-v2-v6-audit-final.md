@@ -80,7 +80,7 @@ Après avoir inspecté tous les fichiers du projet, voici l'état complet de cha
 - `NotificationConsumer.java` avec `@RabbitListener(queues = RabbitConfig.QUEUE_EMAIL)` ✅
 - `NotificationService.java` — envoie l'email via `JavaMailSender` ✅
 - `NotificationEmailDto.java` — record avec validation ✅
-- Config Mailpit dans `application.properties` ✅
+- Config Mailpit dans `application.yml` ✅
 
 ### ✅ Cycle complet (don)
 1. POST /dons/new → DonService.createDon() → NotificationProducer.envoyerNotification() → RabbitMQ

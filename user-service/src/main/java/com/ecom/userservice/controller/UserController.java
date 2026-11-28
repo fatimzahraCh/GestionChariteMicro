@@ -1,27 +1,54 @@
-package com.ecom.userservice;
+package com.ecom.userservice.controller;
 
+import com.ecom.userservice.dto.CreateUserDto;
+import com.ecom.userservice.dto.UserDto;
+import com.ecom.userservice.service.UserService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Map;
+import java.util.List;
 
 @RestController
 @RequestMapping("/users")
 public class UserController {
 
-    private final Map<Long, UserDto> users = Map.of(
-            1L, new UserDto(1L, "Amine Jamali", "amine@email.com", 1),
-            2L, new UserDto(2L, "Sara Benani", "sara@email.com", 1),
-            3L, new UserDto(3L, "Youssef Idrissi", "youssef@email.com", 0)
-    );
+    private final UserService userService;
+
+    public UserController(UserService userService) {
+        this.userService = userService;
+    }
 
     @GetMapping("/{id}")
     public UserDto getUserById(@PathVariable Long id) {
-        UserDto user = users.get(id);
-        if (user == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable");
-        }
-        return user;
+        return userService.findById(id);
+    }
+
+    @GetMapping
+    public List<UserDto> getAllUsers(@RequestParam(required = false) Integer etat) {
+        return userService.findAll(etat);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserDto createUser(@Valid @RequestBody CreateUserDto dto) {
+        return userService.create(dto);
+    }
+
+    @PutMapping("/{id}")
+    public UserDto updateUser(@PathVariable Long id, @Valid @RequestBody CreateUserDto dto) {
+        return userService.update(id, dto);
+    }
+
+    @PatchMapping("/{id}/etat")
+    public UserDto updateEtat(@PathVariable Long id, @RequestParam Integer etat) {
+        return userService.updateEtat(id, etat);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteUser(@PathVariable Long id) {
+        userService.delete(id);
     }
 }

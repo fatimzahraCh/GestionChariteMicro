@@ -1,5 +1,7 @@
 package com.ecom.donservice.service;
 
+import com.ecom.donservice.dto.CreateDonDto;
+import com.ecom.donservice.dto.DonDto;
 import com.ecom.donservice.dto.DonDtoFull;
 import com.ecom.donservice.dto.NotificationEmailDto;
 import com.ecom.donservice.entity.Don;
@@ -10,11 +12,14 @@ import com.ecom.donservice.feignClient.ResilientRequests;
 import com.ecom.donservice.feignClient.UserDto;
 import com.ecom.donservice.repository.DonRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 @Service
+@Transactional
 public class DonService {
 
     private final DonRepository donRepository;
@@ -29,40 +34,37 @@ public class DonService {
         this.notificationProducer = notificationProducer;
     }
 
-    public Don createDon(Don don, String idempotencyKey) {
-
-        // 1. Clé d'idempotence : vérifiée avant tout appel distant pour éviter tout doublon
+    public DonDto createDon(CreateDonDto dto, String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()
                 || idempotencyKey.length() > 255) {
             throw new IllegalArgumentException("Clé d'idempotence invalide");
         }
 
-        Optional<Don> donExistant =
-                donRepository.findDonByIdempotencyKey(idempotencyKey);
+        Optional<Don> donExistant = donRepository.findDonByIdempotencyKey(idempotencyKey);
         if (donExistant.isPresent()) {
-            // Retourne le don déjà enregistré (ou lever IllegalArgumentException si vous préférez un 400)
-            return donExistant.get();
+            return toDto(donExistant.get());
         }
-        don.setIdempotencyKey(idempotencyKey);
 
-        // 2. Utilisateur : vérification stricte (503 si indisponible, 400 si suspendu)
-        UserDto user = resilientRequests.getUserByIdCreation(don.getUserId());
+        UserDto user = resilientRequests.getUserByIdCreation(dto.getUserId());
         if (!Integer.valueOf(1).equals(user.getEtat())) {
             throw new IllegalArgumentException("Utilisateur suspendu");
         }
 
-        // 3. Action : vérification stricte (503 si indisponible, 400 si clôturée)
-        ActionDto action = resilientRequests.getActionByIdCreation(don.getActionId());
+        ActionDto action = resilientRequests.getActionByIdCreation(dto.getActionId());
         if (!"OUVERTE".equals(action.getStatut())) {
             throw new IllegalArgumentException("Action clôturée");
         }
 
-        // 4. Finaliser et sauvegarder en base locale
+        Don don = new Don();
+        don.setUserId(dto.getUserId());
+        don.setActionId(dto.getActionId());
+        don.setMontant(dto.getMontant());
         don.setDateDon(new Date());
         don.setStatut(StatutDon.EN_ATTENTE);
+        don.setIdempotencyKey(idempotencyKey);
+
         Don savedDon = donRepository.save(don);
 
-        // 5. Envoyer la notification asynchrone via RabbitMQ
         if (user.getEmail() != null && !user.getEmail().isBlank()) {
             NotificationEmailDto notification = new NotificationEmailDto(
                     user.getEmail(),
@@ -75,19 +77,58 @@ public class DonService {
             notificationProducer.envoyerNotification(notification);
         }
 
-        return savedDon;
+        return toDto(savedDon);
     }
 
-    public Don getDonById(Long id) {
-        return donRepository.findById(id)
-                .orElseThrow(() -> new RessourceIntrouvableException("Don introuvable"));
+    @Transactional(readOnly = true)
+    public List<DonDto> getAllDons() {
+        return donRepository.findAll()
+                .stream()
+                .map(this::toDto)
+                .toList();
     }
 
+    @Transactional(readOnly = true)
+    public DonDto getDonById(Long id) {
+        return toDto(findDonOrThrow(id));
+    }
+
+    public DonDto updateDon(Long id, CreateDonDto dto) {
+        Don existant = findDonOrThrow(id);
+
+        if (dto.getUserId() != null) {
+            UserDto user = resilientRequests.getUserByIdCreation(dto.getUserId());
+            if (!Integer.valueOf(1).equals(user.getEtat())) {
+                throw new IllegalArgumentException("Utilisateur suspendu");
+            }
+            existant.setUserId(dto.getUserId());
+        }
+
+        if (dto.getActionId() != null) {
+            ActionDto action = resilientRequests.getActionByIdCreation(dto.getActionId());
+            if (!"OUVERTE".equals(action.getStatut())) {
+                throw new IllegalArgumentException("Action clôturée");
+            }
+            existant.setActionId(dto.getActionId());
+        }
+
+        if (dto.getMontant() != null) {
+            existant.setMontant(dto.getMontant());
+        }
+
+        Don updated = donRepository.save(existant);
+        return toDto(updated);
+    }
+
+    public void deleteDon(Long id) {
+        Don existant = findDonOrThrow(id);
+        donRepository.delete(existant);
+    }
+
+    @Transactional(readOnly = true)
     public DonDtoFull getDonFullById(Long id) {
-        // 1. Charger le don depuis la base locale
-        Don don = getDonById(id);
+        Don don = findDonOrThrow(id);
 
-        // 2. Copier les données locales (le montant enregistré est conservé)
         DonDtoFull dto = new DonDtoFull();
         dto.setId(don.getId());
         dto.setUserId(don.getUserId());
@@ -97,14 +138,12 @@ public class DonService {
         dto.setStatut(don.getStatut());
         dto.setIdempotencyKey(don.getIdempotencyKey());
 
-        // 3. Enrichir avec l'utilisateur via le repli tolérant (null si indisponible)
         UserDto user = resilientRequests.getUserByIdLecture(don.getUserId());
         if (user != null) {
             dto.setUserName(user.getName());
             dto.setUserEmail(user.getEmail());
         }
 
-        // 4. Enrichir avec l'action via le repli tolérant (null si indisponible)
         ActionDto action = resilientRequests.getActionByIdLecture(don.getActionId());
         if (action != null) {
             dto.setActionTitre(action.getTitre());
@@ -112,5 +151,21 @@ public class DonService {
         }
 
         return dto;
+    }
+
+    private Don findDonOrThrow(Long id) {
+        return donRepository.findById(id)
+                .orElseThrow(() -> new RessourceIntrouvableException("Don introuvable"));
+    }
+
+    private DonDto toDto(Don entity) {
+        return new DonDto(
+                entity.getId(),
+                entity.getUserId(),
+                entity.getActionId(),
+                entity.getMontant(),
+                entity.getDateDon(),
+                entity.getStatut()
+        );
     }
 }

@@ -60,14 +60,14 @@ Implémenter la logique métier manquante pour `organisation-service` et `partic
 
 **organisation-service (port 8086) :**
 - `OrganisationServiceApplication.java` — `@EnableDiscoveryClient` présent, package `com.ecom.organisationservice`
-- `application.properties` — Port 8086, Eureka, Config Server import
+- `application.yml` — Port 8086, Eureka, Config Server import
 - `pom.xml` — Dépendances : `spring-boot-starter-web`, `spring-boot-starter-data-jpa`, `eureka-client`, H2, PostgreSQL
 - **Manque** : Tout le reste (Entity, Repository, Service, Controller, Exception, GlobalExceptionHandler)
 - **pom.xml manque** : `spring-boot-starter-validation` pour Bean Validation
 
 **participation-service (port 8087) :**
 - `ParticipationServiceApplication.java` — `@EnableDiscoveryClient` présent, package `com.ecom.participationservice`
-- `application.properties` — Port 8087, Eureka, Config Server import
+- `application.yml` — Port 8087, Eureka, Config Server import
 - `pom.xml` — Dépendances minimales : `spring-boot-starter-web`, `eureka-client`, `spring-boot-starter-test`
 - **Manque** : Tout le reste + dépendances JPA, H2, OpenFeign, Resilience4j, validation
 
