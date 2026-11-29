@@ -11,6 +11,8 @@ import com.ecom.donservice.feignClient.ActionDto;
 import com.ecom.donservice.feignClient.ResilientRequests;
 import com.ecom.donservice.feignClient.UserDto;
 import com.ecom.donservice.repository.DonRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -89,10 +91,12 @@ public class DonService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "dons", key = "#id")
     public DonDto getDonById(Long id) {
         return toDto(findDonOrThrow(id));
     }
 
+    @CacheEvict(value = {"dons", "donsFull"}, key = "#id")
     public DonDto updateDon(Long id, CreateDonDto dto) {
         Don existant = findDonOrThrow(id);
 
@@ -120,12 +124,14 @@ public class DonService {
         return toDto(updated);
     }
 
+    @CacheEvict(value = {"dons", "donsFull"}, key = "#id")
     public void deleteDon(Long id) {
         Don existant = findDonOrThrow(id);
         donRepository.delete(existant);
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "donsFull", key = "#id")
     public DonDtoFull getDonFullById(Long id) {
         Don don = findDonOrThrow(id);
 
