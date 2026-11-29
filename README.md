@@ -10,73 +10,60 @@
 - **Écosystème Cloud :** Spring Cloud (`2023.0.3`)
 - **Langage :** Java `17`
 - **Build :** Maven (multi-modules)
-- **Bases de données :** H2 (isolation *Database per Service*, en mémoire ou fichier local selon le service)
-- **Découverte de services :** Netflix Eureka Server (`8761`)
-- **Configuration centralisée :** Spring Cloud Config Server (`9999`)
-- **API Gateway :** Spring Cloud Gateway (`8080`)
+- **Bases de données :** H2 (isolation *Database per Service*)
+- **Découverte de services :** Netflix Eureka Server (`:8761`)
+- **Configuration centralisée :** Spring Cloud Config Server (`:8888`)
+- **API Gateway :** Spring Cloud Gateway (`:8080`)
 - **Communication synchrone :** OpenFeign (avec résilience)
-- **Communication asynchrone :** RabbitMQ (`5672` AMQP / `15672` Management UI) + Mailpit (`1025` SMTP / `8025` Web UI)
-
----
-
-## 📦 Services & Ports
-
-| Service / Composant | Port | Rôle principal | Persistance |
-| :--- | :---: | :--- | :---: |
-| **`eureka-server`** | `8761` | Annuaire d'enregistrement et découverte des services | — |
-| **`config-server`** | `9999` | Configuration centralisée des microservices | — |
-| **`gateway-service`** *(ex. `gateway-source`)* | `8080` | Point d'entrée unique et routage vers les services | — |
-| **`user-service`** | `8085` | Gestion des utilisateurs et profils (`GET /users/{id}`) | H2 |
-| **`actioncharite-service`** | `8081` | Gestion des actions de charité (`GET /actions/{id}`) | H2 |
-| **`don-service`** | `8083` | Création, consultation et cache des dons (`/dons/**`) | H2 + Cache |
-| **`participation-service`** | *Selon config* | Gestion des inscriptions/participations aux actions | H2 |
-| **`organisation-service`** | *Selon config* | Gestion des associations et structures partenaires | H2 |
-| **`notification-service`** | *Selon config* | Consommation des événements RabbitMQ et envoi d'e-mails | H2 |
-| **`rabbitmq`** | `5672` / `15672` | Broker de messages asynchrone (Producer / Consumer) | — |
-| **`mailpit`** | `1025` / `8025` | Serveur SMTP de test et interface web de capture d'e-mails | — |
+- **Communication asynchrone :** RabbitMQ (`Producer` / `Consumer / Subscriber`) + SMTP (`Mailpit`)
 
 ---
 
 ## 🧭 Schéma d'Architecture Globale
 
-```mermaid
-flowchart LR
-    Client[Client / Frontend / Postman] --> GW[API Gateway :8080]
+![Schéma d'architecture globale CharityManager](architecture.jpg)
 
-    GW --> USER[user-service :8085]
-    GW --> ACTION[actioncharite-service :8081]
-    GW --> DON[don-service :8083]
-    GW -. routes .-> PART[participation-service]
-    GW -. routes .-> ORG[organisation-service]
+| Service / Composant | Port | Rôle principal | Persistance / Notes |
+| :--- | :---: | :--- | :--- |
+| **Gateway** | `8080` | Point d'entrée unique et routage vers les services | — |
+| **Service Registry (EUREKA)** | `8761` | Enregistrement et découverte des services | — |
+| **Config Server** | `8888` | Centralisation des configurations des services | — |
+| **`user-service`** | `8083` | Gestion des utilisateurs et profils (`GET /users/{id}`) | H2 |
+| **`actioncharite-service`** | `8084` | Gestion des actions de charité (`GET /actions/{id}`) | H2 |
+| **`participation-service`** | `8085` | Gestion des participations aux actions | H2 |
+| **`don-service`** | `8081` | Création, consultation et mise en cache des dons | H2 + **Spring Cache** |
+| **`notification-service`** | `8082` | Consommation des événements et envoi d'e-mails | H2 + **SMTP (Mailpit)** |
+| **RabbitMQ** | `5672` / `15672` | Broker asynchrone (`Producer` côté `don-service`, `Consumer / Subscriber` côté `notification-service`) | — |
 
-    DON -- "OpenFeign GET /users/{id}" --> USER
-    DON -- "OpenFeign GET /actions/{id}" --> ACTION
+---
 
-    DON -- "Producer (événement)" --> RMQ[(RabbitMQ :5672)]
-    RMQ -- "Consumer / Subscriber" --> NOTIF[notification-service]
-    NOTIF -- "SMTP :1025" --> MAIL[Mailpit :8025]
+## 🧩 Modèle du Domaine & Diagramme de Classes
 
-    USER --> H2U[(H2)]
-    ACTION --> H2A[(H2)]
-    DON --> H2D[(H2)]
-    PART --> H2P[(H2)]
-    ORG --> H2O[(H2)]
-    NOTIF --> H2N[(H2)]
+![Diagramme de classes CharityManager](charityClassDiagram.jpg)
 
-    EUREKA[eureka-server :8761]
-    CONFIG[config-server :9999]
+### Classes et relations principales
 
-    GW -. enregistrement .-> EUREKA
-    USER -. enregistrement .-> EUREKA
-    ACTION -. enregistrement .-> EUREKA
-    DON -. enregistrement .-> EUREKA
-    PART -. enregistrement .-> EUREKA
-    ORG -. enregistrement .-> EUREKA
-    NOTIF -. enregistrement .-> EUREKA
+- **`User`** : gestion des utilisateurs (`sInscrire()`, `modifierProfil()`, `creerOrganisation()`, `effectuerDon()`, `participerAction()`).
+- **`Organisation`** : gestion des organisations (`registerOrganisation()`, `updateOrganisationDetails()`, `creerAction()`, `publierAction()`).
+- **`ActionCharite`** : gestion des actions (`createAction()`, `updateAction()`, `closeAction()`, `ouvrir()`, `cloturer()`, `calculerProgression()`).
+- **`Don`** : suivi des dons (`processDon()`, `verifyDonationAmount()`, `valider()`, `annuler()`).
+- **`Participation`** : suivi des inscriptions/participations (`participate()`, `cancelParticipation()`, `confirmer()`, `annuler()`).
 
-    USER -. config .-> CONFIG
-    ACTION -. config .-> CONFIG
-    DON -. config .-> CONFIG
-    PART -. config .-> CONFIG
-    ORG -. config .-> CONFIG
-    NOTIF -. config .-> CONFIG
+---
+
+## 🐳 Commandes Docker
+
+### 1. Démarrer RabbitMQ et Mailpit
+
+```bash
+# RabbitMQ (AMQP sur 5672, console d'administration sur http://localhost:15672 -> guest / guest)
+docker run -d --name rabbitmq \
+  -p 5672:5672 \
+  -p 15672:15672 \
+  rabbitmq:3.13-management
+
+# Mailpit (SMTP sur 1025, interface web sur http://localhost:8025)
+docker run -d --name mailpit \
+  -p 1025:1025 \
+  -p 8025:8025 \
+  axllent/mailpit
