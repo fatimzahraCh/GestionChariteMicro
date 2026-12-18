@@ -1,20 +1,53 @@
 package com.ecom.donservice.service;
 
-import com.ecom.donservice.config.RabbitConfig;
-import com.ecom.donservice.dto.NotificationEmailDto;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.stereotype.Component;
+import com.ecom.donservice.messaging.event.NotificationEmailRequestedEvent;
+import java.time.Instant;
+import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
 
-@Component
+@Service
+@Slf4j
 public class NotificationProducer {
 
-    private final RabbitTemplate rabbitTemplate;
+    private final KafkaTemplate<String, NotificationEmailRequestedEvent> kafkaTemplate;
+    private final String topicNotification;
 
-    public NotificationProducer(RabbitTemplate rabbitTemplate) {
-        this.rabbitTemplate = rabbitTemplate;
+    public NotificationProducer(
+            KafkaTemplate<String, NotificationEmailRequestedEvent> kafkaTemplate,
+            @Value("${app.kafka.topic.notification}") String topicNotification) {
+        this.kafkaTemplate = kafkaTemplate;
+        this.topicNotification = topicNotification;
     }
 
-    public void envoyerNotification(NotificationEmailDto notification) {
-        rabbitTemplate.convertAndSend(RabbitConfig.QUEUE_NOTIFICATIONS_EMAIL, notification);
+    public void envoyer(Long donId, String correlationId, String email, String sujet, String contenu) {
+        NotificationEmailRequestedEvent event = new NotificationEmailRequestedEvent(
+                UUID.randomUUID(),
+                1,
+                Instant.now().toString(),
+                correlationId,
+                donId,
+                email,
+                sujet,
+                contenu
+        );
+
+        String messageKey = String.valueOf(donId);
+
+        kafkaTemplate.send(topicNotification, messageKey, event)
+                .whenComplete((result, ex) -> {
+                    if (ex != null) {
+                        log.error("[Kafka] Echec publication donId={} eventId={} : {}",
+                                donId, event.eventId(), ex.getMessage());
+                    } else {
+                        log.info("[Kafka] Evenement publie donId={} partition={} offset={} eventId={}",
+                                donId,
+                                result.getRecordMetadata().partition(),
+                                result.getRecordMetadata().offset(),
+                                event.eventId());
+                    }
+                });
     }
 }
