@@ -1,30 +1,47 @@
 package com.example.notification.messaging;
 
-import com.example.notification.config.RabbitConfig;
 import com.example.notification.dto.NotificationEmailDto;
+import com.example.notification.messaging.event.NotificationEmailRequestedEvent;
 import com.example.notification.services.NotificationService;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.stereotype.Component;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.stereotype.Service;
 
-@Component
+@Slf4j
+@Service
+@RequiredArgsConstructor
 public class NotificationConsumer {
 
     private final NotificationService notificationService;
     private final Validator validator;
 
-    public NotificationConsumer(NotificationService notificationService, Validator validator) {
-        this.notificationService = notificationService;
-        this.validator = validator;
-    }
+    @KafkaListener(topics = "${app.kafka.topic.notification}")
+    public void receive(
+            @Payload NotificationEmailRequestedEvent event,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
+            @Header(KafkaHeaders.OFFSET) long offset) {
 
-    @RabbitListener(queues = RabbitConfig.QUEUE_EMAIL)
-    public void recevoir(NotificationEmailDto notification) {
-        var erreurs = validator.validate(notification);
-        if (!erreurs.isEmpty()) {
-            throw new ConstraintViolationException(erreurs);
+        log.info("[Kafka] Message received eventId={} donId={} partition={} offset={}",
+                event.eventId(), event.donId(), partition, offset);
+
+        NotificationEmailDto dto = new NotificationEmailDto(
+                event.email(),
+                event.sujet(),
+                event.contenu()
+        );
+
+        var violations = validator.validate(dto);
+        if (!violations.isEmpty()) {
+            throw new ConstraintViolationException("Invalid event eventId=" + event.eventId(), violations);
         }
-        notificationService.envoyerEmail(notification);
+
+        notificationService.envoyerEmail(dto);
+        log.info("[Kafka] Email sent eventId={} recipient={}", event.eventId(), event.email());
     }
 }

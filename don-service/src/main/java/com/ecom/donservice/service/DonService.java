@@ -3,7 +3,6 @@ package com.ecom.donservice.service;
 import com.ecom.donservice.dto.CreateDonDto;
 import com.ecom.donservice.dto.DonDto;
 import com.ecom.donservice.dto.DonDtoFull;
-import com.ecom.donservice.dto.NotificationEmailDto;
 import com.ecom.donservice.entity.Don;
 import com.ecom.donservice.entity.StatutDon;
 import com.ecom.donservice.exception.RessourceIntrouvableException;
@@ -15,10 +14,13 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @Transactional
@@ -68,15 +70,25 @@ public class DonService {
         Don savedDon = donRepository.save(don);
 
         if (user.getEmail() != null && !user.getEmail().isBlank()) {
-            NotificationEmailDto notification = new NotificationEmailDto(
-                    user.getEmail(),
-                    "Confirmation de votre don #" + savedDon.getId(),
-                    "Bonjour " + user.getName()
-                            + ", votre don d'un montant de " + savedDon.getMontant()
-                            + " pour l'action \"" + action.getTitre()
-                            + "\" a bien été enregistré."
-            );
-            notificationProducer.envoyerNotification(notification);
+            Long donId = savedDon.getId();
+            String correlationId = UUID.randomUUID().toString();
+            String email = user.getEmail();
+            String sujet = "Confirmation de votre don #" + donId;
+            String contenu = "Bonjour " + user.getName()
+                    + ", votre don d'un montant de " + savedDon.getMontant()
+                    + " pour l'action \"" + action.getTitre()
+                    + "\" a bien été enregistré.";
+
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        notificationProducer.envoyer(donId, correlationId, email, sujet, contenu);
+                    }
+                });
+            } else {
+                notificationProducer.envoyer(donId, correlationId, email, sujet, contenu);
+            }
         }
 
         return toDto(savedDon);
