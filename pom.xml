@@ -19,6 +19,7 @@
 	<description>Projet de charite EMSI</description>
 
 	<modules>
+		<module>contrat-event</module>
 		<module>notification-service</module>
 		<module>eureka-server</module>
 		<module>config-server</module>
