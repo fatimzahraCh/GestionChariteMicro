@@ -26,6 +26,14 @@ public class Don {
     @Column(unique = true, nullable = false, length = 255)
     private String idempotencyKey;
 
+    private Boolean clientValide;
+    private Boolean produitReserve;
+
+    public boolean isClientValide() { return Boolean.TRUE.equals(clientValide); }
+    public void setClientValide(boolean value) { this.clientValide = value; }
+    public boolean isProduitReserve() { return Boolean.TRUE.equals(produitReserve); }
+    public void setProduitReserve(boolean value) { this.produitReserve = value; }
+
     public Don() {}
 
     public Long getId() { return id; }
